@@ -1,0 +1,18 @@
+C:\Users\endri\Desktop\Ats-test\bin\Release\net472\HooligansBot.dll
+C:\Users\endri\Desktop\Ats-test\bin\Release\net472\HooligansBot.pdb
+C:\Users\endri\Desktop\Ats-test\obj\Release\net472\HooligansBot.csproj.AssemblyReference.cache
+C:\Users\endri\Desktop\Ats-test\obj\Release\net472\HooligansBot.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\endri\Desktop\Ats-test\obj\Release\net472\HooligansBot.AssemblyInfoInputs.cache
+C:\Users\endri\Desktop\Ats-test\obj\Release\net472\HooligansBot.AssemblyInfo.cs
+C:\Users\endri\Desktop\Ats-test\obj\Release\net472\HooligansBot.csproj.CoreCompileInputs.cache
+C:\Users\endri\Desktop\Ats-test\obj\Release\net472\HooligansBot.dll
+C:\Users\endri\Desktop\Ats-test\obj\Release\net472\HooligansBot.pdb
+C:\Users\endri\Desktop\New folder (6)\Ats-test\bin\Release\net472\HooligansBot.dll
+C:\Users\endri\Desktop\New folder (6)\Ats-test\bin\Release\net472\HooligansBot.pdb
+C:\Users\endri\Desktop\New folder (6)\Ats-test\obj\Release\net472\HooligansBot.csproj.AssemblyReference.cache
+C:\Users\endri\Desktop\New folder (6)\Ats-test\obj\Release\net472\HooligansBot.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\endri\Desktop\New folder (6)\Ats-test\obj\Release\net472\HooligansBot.AssemblyInfoInputs.cache
+C:\Users\endri\Desktop\New folder (6)\Ats-test\obj\Release\net472\HooligansBot.AssemblyInfo.cs
+C:\Users\endri\Desktop\New folder (6)\Ats-test\obj\Release\net472\HooligansBot.csproj.CoreCompileInputs.cache
+C:\Users\endri\Desktop\New folder (6)\Ats-test\obj\Release\net472\HooligansBot.dll
+C:\Users\endri\Desktop\New folder (6)\Ats-test\obj\Release\net472\HooligansBot.pdb
