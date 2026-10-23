@@ -411,7 +411,8 @@
   },
   "projectFileDependencyGroups": {
     "net472": [
-      "Microsoft.NETFramework.ReferenceAssemblies >= 1.0.3"
+      "Microsoft.NETFramework.ReferenceAssemblies >= 1.0.3",
+      "Microsoft.NETFramework.ReferenceAssemblies.net472 >= 1.0.3"
     ]
   },
   "packageFolders": {
@@ -464,6 +465,11 @@
             "target": "Package",
             "version": "[1.0.3, )",
             "autoReferenced": true
+          },
+          "Microsoft.NETFramework.ReferenceAssemblies.net472": {
+            "suppressParent": "All",
+            "target": "Package",
+            "version": "[1.0.3, )"
           }
         },
         "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.401\\RuntimeIdentifierGraph.json"

@@ -1,0 +1,6 @@
+installer/redist/
+installer/tools/
+installer/work/
+installer/obfuscated/
+installer/staging/
+dist/

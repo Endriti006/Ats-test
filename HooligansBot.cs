@@ -16,28 +16,57 @@ using UnityEngine.AI;
 namespace HooligansBot
 {
     [BepInPlugin("com.axion.hooligansbot", "Hooligans NPC Bot", "1.9.23")]
+    [Obfuscation(Exclude = true)]
     public class Plugin : BaseUnityPlugin
     {
+        private const string PluginVersion = "1.9.23";
         internal static ManualLogSource Log;
         internal static ConfigFile Settings;
         internal static ConfigEntry<string> KnownBusLocationsConfig;
+        [Obfuscation(Exclude = true)]
         private void Awake()
         {
+            Logger.LogInfo("[Boot] Awake() started");
+            LicenseCheck.WriteBootDiagnostic("HooligansBot", "Awake() started");
             Log = Logger;
+            bool licensed = false;
+            try
+            {
+                licensed = LicenseCheck.VerifyOrExit(Logger, PluginVersion);
+                LicenseCheck.PumpMainThreadLogs();
+            }
+            catch (Exception exception)
+            {
+                Logger.LogError("[License] Startup failed: " + exception);
+                LicenseCheck.WriteBootDiagnostic("HooligansBot", "Startup failed: " + exception);
+            }
+            if (!licensed)
+            {
+                enabled = false;
+                return;
+            }
+
             Settings = Config;
             KnownBusLocationsConfig = Config.Bind(
                 "BusTracking",
                 "KnownLocations",
                 string.Empty,
                 "Plugin-managed bus locations and respawn cooldowns; do not edit manually.");
-            Log.LogInfo("Hooligans NPC Bot 1.9.23 loaded.");
+            Log.LogInfo("Hooligans NPC Bot " + PluginVersion + " loaded.");
             BotComponent.WriteStatusLog("BOT ON by default; F1 toggles it.");
             var go = new GameObject("HooligansBot");
             DontDestroyOnLoad(go);
             go.AddComponent<BotComponent>();
         }
+
+        [Obfuscation(Exclude = true)]
+        private void OnDestroy()
+        {
+            LicenseCheck.StopMonitoring();
+        }
     }
 
+    [Obfuscation(Exclude = true)]
     public class BotComponent : MonoBehaviour
     {
         private enum TargetFocusMode
@@ -92,6 +121,7 @@ namespace HooligansBot
         private const float StuckTimeout = 3f;
         private const float ExtendedStuckTimeout = 10f;
         private const float RecoveryDistance = 3.5f;
+        private const float StuckRecoveryRetryInterval = 1f;
         private static readonly TimeSpan PoliceTestDuration = TimeSpan.FromHours(1);
         private static readonly int[] SearchTurnAngles =
             { 0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180 };
@@ -218,6 +248,7 @@ namespace HooligansBot
         private float stuckRecoveryRemaining;
         private bool stuckRecoveryIgnoresLivingNpcs;
         private bool stuckRecoveryIgnoresTarget;
+        private int stuckRecoveryNoDirectionChecks;
         private bool spellAttackTimerStarted;
         private bool navMeshUnavailableLogged;
         private bool serverRegistrySourceLogged;
@@ -258,14 +289,32 @@ namespace HooligansBot
         private bool stepAssistSlow;
         private float nextStepAssistLog;
 
+        [Obfuscation(Exclude = true)]
         private void Awake()
         {
             policeTestTimer.Start();
             WriteStatusLog("POLICE KILL TEST STARTED; duration=60 minutes; counter resets when the game restarts");
         }
 
+        [Obfuscation(Exclude = true)]
         void Update()
         {
+            LicenseCheck.PumpMainThreadLogs();
+            if (!LicenseCheck.IsLicensed)
+            {
+                LicenseCheck.StopMonitoring();
+                botEnabled = false;
+                StopNavigation();
+                RestoreGameMovement();
+                movementDisabled = false;
+                target = null;
+                trackedTarget = null;
+                trackedTargetUiHealthInitialized = false;
+                ResetNativeMoveCommand();
+                enabled = false;
+                return;
+            }
+
             if (Input.GetKeyDown(KeyCode.F1))
             {
                 botEnabled = !botEnabled;
@@ -382,6 +431,7 @@ namespace HooligansBot
 
             playerUnavailableWarningLogged = false;
 
+            ProcessAntiAfkHeartbeat();
             if (ProcessGlobalStuckWatchdog()) return;
 
             if (ObservePlayerDamage())
@@ -2557,9 +2607,81 @@ namespace HooligansBot
         private bool globalStuckEscapeActive;
         private Vector3 globalStuckEscapeDestination;
         private float globalStuckEscapeDeadline;
+        private int globalStuckNoClearDirectionChecks;
+        private Vector3 globalStuckFacingDirection;
         private const float GlobalStuckSeconds = 6f;
         private const float GlobalStuckMoveThreshold = 0.35f;
         private const float GlobalStuckEscapeTimeout = 3f;
+        private const float GlobalStuckRetryInterval = 1f;
+        private const int GlobalStuckFallbackAfterChecks = 3;
+        private const float AntiAfkDisplacementThreshold = 0.5f;
+        private const float AntiAfkHeartbeatInterval = 25f;
+        private bool antiAfkSampleValid;
+        private Vector3 antiAfkSamplePosition;
+        private float antiAfkLastDisplacementTime;
+        private float antiAfkNextHeartbeat;
+
+        private void ProcessAntiAfkHeartbeat()
+        {
+            if (me == null || uc == null) return;
+
+            Vector3 position = me.transform.position;
+            if (!antiAfkSampleValid)
+            {
+                antiAfkSampleValid = true;
+                antiAfkSamplePosition = position;
+                antiAfkLastDisplacementTime = Time.time;
+                antiAfkNextHeartbeat = Time.time + AntiAfkHeartbeatInterval;
+                return;
+            }
+
+            Vector3 displacement = position - antiAfkSamplePosition;
+            displacement.y = 0f;
+            if (displacement.magnitude >= AntiAfkDisplacementThreshold)
+            {
+                antiAfkSamplePosition = position;
+                antiAfkLastDisplacementTime = Time.time;
+                antiAfkNextHeartbeat = Time.time + AntiAfkHeartbeatInterval;
+                return;
+            }
+
+            if (Time.time - antiAfkLastDisplacementTime < AntiAfkHeartbeatInterval ||
+                Time.time < antiAfkNextHeartbeat)
+                return;
+
+            antiAfkNextHeartbeat = Time.time + AntiAfkHeartbeatInterval;
+            me.transform.rotation = Quaternion.AngleAxis(5f, Vector3.up) * me.transform.rotation;
+
+            Vector3 right = Vector3.Cross(Vector3.up, me.transform.forward);
+            right.y = 0f;
+            if (right.sqrMagnitude > 0.001f) right.Normalize();
+            Vector3 origin = position + Vector3.up * 0.6f;
+            const float heartbeatStep = 0.55f;
+            bool moved = false;
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                Vector3 direction = Quaternion.AngleAxis(attempt * 45f, Vector3.up) * right;
+                if (IsFallbackDirectionBlocked(origin, direction, heartbeatStep + 0.1f, false, true))
+                    continue;
+
+                Vector3 destination = position + direction * heartbeatStep;
+                destination.y = GroundYAt(destination, position.y);
+                me.transform.position = destination;
+                Vector3 actualDisplacement = me.transform.position - position;
+                actualDisplacement.y = 0f;
+                moved = actualDisplacement.magnitude >= AntiAfkDisplacementThreshold;
+                if (moved) break;
+                me.transform.position = position;
+            }
+
+            uc.SendMove(me.transform.position.x, me.transform.position.y, me.transform.position.z);
+            if (moved)
+            {
+                antiAfkSamplePosition = me.transform.position;
+                antiAfkLastDisplacementTime = Time.time;
+                antiAfkNextHeartbeat = Time.time + AntiAfkHeartbeatInterval;
+            }
+        }
 
         // Returns true while it is actively forcing the character away from an obstacle
         // (the caller should skip the rest of this frame's normal movement logic).
@@ -2608,7 +2730,11 @@ namespace HooligansBot
                     {
                         // This escape direction is also blocked; stop and let a fresh sample pick a new one.
                         globalStuckEscapeActive = false;
-                        globalStuckSampleValid = false;
+                        globalStuckSampleValid = true;
+                        globalStuckSamplePosition = me.transform.position;
+                        globalStuckSampleTime = Time.time -
+                            (GlobalStuckSeconds - GlobalStuckRetryInterval);
+                        globalStuckNoClearDirectionChecks = GlobalStuckFallbackAfterChecks - 1;
                     }
                 }
                 return true;
@@ -2621,6 +2747,11 @@ namespace HooligansBot
                 globalStuckSampleValid = true;
                 globalStuckSamplePosition = position;
                 globalStuckSampleTime = Time.time;
+                globalStuckNoClearDirectionChecks = 0;
+                globalStuckFacingDirection = me.transform.forward;
+                globalStuckFacingDirection.y = 0f;
+                if (globalStuckFacingDirection.sqrMagnitude > 0.001f)
+                    globalStuckFacingDirection.Normalize();
                 return false;
             }
 
@@ -2660,19 +2791,39 @@ namespace HooligansBot
                 }
             }
 
-            globalStuckSampleTime = Time.time; // don't re-trigger every frame while deciding/escaping
+            Vector3 destination;
+            bool forcedFallback = false;
             if (bestDirection.sqrMagnitude <= 0.001f || bestRun < 1.0f)
             {
-                WriteStatusLog("STUCK (world): no clear direction found yet, will keep checking");
-                return false;
-            }
+                globalStuckNoClearDirectionChecks++;
+                globalStuckSampleTime = Time.time -
+                    (GlobalStuckSeconds - GlobalStuckRetryInterval);
+                if (globalStuckNoClearDirectionChecks < GlobalStuckFallbackAfterChecks)
+                {
+                    WriteStatusLog("STUCK (world): no clear direction; retry " +
+                        globalStuckNoClearDirectionChecks + "/" + GlobalStuckFallbackAfterChecks +
+                        " partialClearance=" + bestRun.ToString("F1"));
+                    return false;
+                }
 
-            Vector3 destination = position + bestDirection * Mathf.Min(bestRun, 4f);
-            NavMeshHit navHit;
-            if (NavMesh.SamplePosition(destination, out navHit, 1.5f, NavMesh.AllAreas))
-                destination = navHit.position;
-            else
+                forcedFallback = true;
+                TryFindGlobalStuckFallbackDestination(
+                    position, bestDirection, bestRun, out destination, out bestDirection);
                 destination.y = GroundYAt(destination, position.y);
+                WriteStatusLog("STUCK (world): forcing fallback escape after " +
+                    globalStuckNoClearDirectionChecks + " failed direction checks");
+            }
+            else
+            {
+                globalStuckNoClearDirectionChecks = 0;
+                globalStuckSampleTime = Time.time;
+                destination = position + bestDirection * Mathf.Min(bestRun, 4f);
+                NavMeshHit navHit;
+                if (NavMesh.SamplePosition(destination, out navHit, 1.5f, NavMesh.AllAreas))
+                    destination = navHit.position;
+                else
+                    destination.y = GroundYAt(destination, position.y);
+            }
 
             StopNavigation();
             ResetNativeMoveCommand();
@@ -2680,9 +2831,94 @@ namespace HooligansBot
             globalStuckEscapeDestination = destination;
             globalStuckEscapeDeadline = Time.time + GlobalStuckEscapeTimeout;
             WriteStatusLog("STUCK (world): no movement for " + GlobalStuckSeconds.ToString("F0") +
-                "s; forcing escape run=" + bestRun.ToString("F1") + " direction=(" +
+                "s; " + (forcedFallback ? "fallback" : "clear direction") +
+                " escape run=" + bestRun.ToString("F1") + " direction=(" +
                 bestDirection.x.ToString("F2") + "," + bestDirection.z.ToString("F2") + ")");
             return true;
+        }
+
+        private void TryFindGlobalStuckFallbackDestination(
+            Vector3 position,
+            Vector3 partialDirection,
+            float partialClearance,
+            out Vector3 destination,
+            out Vector3 direction)
+        {
+            Vector3 oppositeFacing = -globalStuckFacingDirection;
+            oppositeFacing.y = 0f;
+            if (oppositeFacing.sqrMagnitude <= 0.001f)
+                oppositeFacing = Vector3.back;
+            oppositeFacing.Normalize();
+
+            Vector3[] preferredDirections =
+            {
+                partialDirection,
+                oppositeFacing
+            };
+            Vector3 bestNavPosition = Vector3.zero;
+            Vector3 bestNavDirection = Vector3.zero;
+            float bestNavDistance = float.MaxValue;
+            for (int preferredIndex = 0; preferredIndex < preferredDirections.Length + 24; preferredIndex++)
+            {
+                Vector3 candidateDirection;
+                if (preferredIndex < preferredDirections.Length)
+                {
+                    candidateDirection = preferredDirections[preferredIndex];
+                }
+                else
+                {
+                    candidateDirection = Quaternion.AngleAxis(
+                        (preferredIndex - preferredDirections.Length) * 15f,
+                        Vector3.up) * oppositeFacing;
+                }
+
+                candidateDirection.y = 0f;
+                if (candidateDirection.sqrMagnitude <= 0.001f) continue;
+                candidateDirection.Normalize();
+                for (int distanceIndex = 0; distanceIndex < 3; distanceIndex++)
+                {
+                    float probeDistance = 4f + distanceIndex * 4f;
+                    NavMeshHit navHit;
+                    if (!NavMesh.SamplePosition(
+                        position + candidateDirection * probeDistance,
+                        out navHit,
+                        2.5f,
+                        NavMesh.AllAreas))
+                        continue;
+
+                    Vector3 candidateOffset = navHit.position - position;
+                    Vector3 horizontalOffset = candidateOffset;
+                    horizontalOffset.y = 0f;
+                    float horizontalDistance = horizontalOffset.magnitude;
+                    if (horizontalDistance < 1f ||
+                        horizontalDistance > 25f ||
+                        Mathf.Abs(candidateOffset.y) > 3f ||
+                        horizontalDistance >= bestNavDistance)
+                        continue;
+
+                    bestNavPosition = navHit.position;
+                    bestNavDirection = horizontalOffset.normalized;
+                    bestNavDistance = horizontalDistance;
+                }
+            }
+
+            if (bestNavDistance < float.MaxValue)
+            {
+                destination = bestNavPosition;
+                direction = bestNavDirection;
+                return;
+            }
+
+            if (partialClearance >= 0.5f && partialDirection.sqrMagnitude > 0.001f)
+            {
+                direction = partialDirection.normalized;
+                destination = position + direction * Mathf.Max(0.5f, Mathf.Min(partialClearance, 2f));
+            }
+            else
+            {
+                direction = oppositeFacing;
+                destination = position + direction * 2f;
+            }
         }
 
         // ------------------------------------------------------------------------------------
@@ -2941,6 +3177,7 @@ namespace HooligansBot
                 stuckRecoveryRemaining = RecoveryDistance;
                 stuckRecoveryIgnoresLivingNpcs = false;
                 stuckRecoveryIgnoresTarget = ignoreCurrentTarget;
+                stuckRecoveryNoDirectionChecks = 0;
                 nextStuckRecovery = Time.time + StuckTimeout;
                 Plugin.Log.LogDebug("[diag] stuck recovery started WID=" + (target != null ? target.WID : -1) +
                     " direction=(" + direction.x.ToString("F2") + "," + direction.z.ToString("F2") +
@@ -2962,6 +3199,7 @@ namespace HooligansBot
                 stuckRecoveryRemaining = RecoveryDistance;
                 stuckRecoveryIgnoresLivingNpcs = true;
                 stuckRecoveryIgnoresTarget = ignoreCurrentTarget;
+                stuckRecoveryNoDirectionChecks = 0;
                 nextStuckRecovery = Time.time + StuckTimeout;
                 Plugin.Log.LogDebug("[diag] crowd escape started WID=" + (target != null ? target.WID : -1) +
                     " direction=(" + direction.x.ToString("F2") + "," + direction.z.ToString("F2") +
@@ -2970,9 +3208,87 @@ namespace HooligansBot
                 return;
             }
 
+            stuckRecoveryNoDirectionChecks++;
+            if (stuckRecoveryNoDirectionChecks < 3)
+            {
+                nextStuckRecovery = Time.time + StuckRecoveryRetryInterval;
+                Plugin.Log.LogDebug("[diag] stuck recovery found no clear step; retry " +
+                    stuckRecoveryNoDirectionChecks + "/3 WID=" + (target != null ? target.WID : -1));
+                return;
+            }
+
+            Vector3 fallbackDirection = Vector3.zero;
+            float bestPartialClearance = 0f;
+            for (int attempt = 0; attempt < directions.Length; attempt++)
+            {
+                Vector3 direction = directions[attempt];
+                RaycastHit hit;
+                bool blocked = TryGetFallbackObstacle(
+                    origin, direction, RecoveryDistance, false, ignoreCurrentTarget, out hit);
+                float clearance = blocked ? hit.distance : RecoveryDistance;
+                if (clearance > bestPartialClearance)
+                {
+                    bestPartialClearance = clearance;
+                    fallbackDirection = direction;
+                }
+
+                blocked = TryGetFallbackObstacle(
+                    origin, direction, RecoveryDistance, true, ignoreCurrentTarget, out hit);
+                clearance = blocked ? hit.distance : RecoveryDistance;
+                if (clearance > bestPartialClearance)
+                {
+                    bestPartialClearance = clearance;
+                    fallbackDirection = direction;
+                }
+            }
+
+            if (bestPartialClearance < 0.5f || fallbackDirection.sqrMagnitude <= 0.001f)
+            {
+                fallbackDirection = -me.transform.forward;
+                fallbackDirection.y = 0f;
+                if (fallbackDirection.sqrMagnitude <= 0.001f)
+                    fallbackDirection = -towardTarget;
+                fallbackDirection.Normalize();
+            }
+
+            Vector3 fallbackTarget = me.transform.position + fallbackDirection * 5f;
+            NavMeshHit fallbackNavHit;
+            if (NavMesh.SamplePosition(fallbackTarget, out fallbackNavHit, 10f, NavMesh.AllAreas))
+            {
+                Vector3 offset = fallbackNavHit.position - me.transform.position;
+                offset.y = 0f;
+                if (offset.magnitude >= 0.5f &&
+                    Mathf.Abs(fallbackNavHit.position.y - me.transform.position.y) <= 3f)
+                {
+                    NavMeshAgent agent = nativeNavAgent != null ? nativeNavAgent : navigationAgent;
+                    bool warped = agent != null &&
+                        agent.enabled &&
+                        agent.gameObject == me.gameObject &&
+                        agent.isOnNavMesh &&
+                        agent.Warp(fallbackNavHit.position);
+                    if (!warped) me.transform.position = fallbackNavHit.position;
+                    uc.SendMove(
+                        fallbackNavHit.position.x,
+                        fallbackNavHit.position.y,
+                        fallbackNavHit.position.z);
+                    lastMovementProgressPosition = me.transform.position;
+                    lastMovementProgressTime = Time.time;
+                    stuckRecoveryNoDirectionChecks = 0;
+                    nextStuckRecovery = Time.time + StuckTimeout;
+                    Plugin.Log.LogWarning("[diag] stuck recovery forced a NavMesh fallback after three failed direction checks WID=" +
+                        (target != null ? target.WID : -1) + " displacement=" + offset.magnitude.ToString("F1"));
+                    return;
+                }
+            }
+
+            stuckRecoveryDirection = fallbackDirection;
+            stuckRecoveryRemaining = RecoveryDistance;
+            stuckRecoveryIgnoresLivingNpcs = true;
+            stuckRecoveryIgnoresTarget = ignoreCurrentTarget;
+            stuckRecoveryNoDirectionChecks = 0;
             nextStuckRecovery = Time.time + StuckTimeout;
-            Plugin.Log.LogDebug("[diag] stuck recovery found no clear forward/back/left/right step WID=" +
-                (target != null ? target.WID : -1));
+            Plugin.Log.LogWarning("[diag] stuck recovery forced a partial-clearance escape after three failed direction checks WID=" +
+                (target != null ? target.WID : -1) + " clearance=" + bestPartialClearance.ToString("F1"));
         }
 
         private bool ProcessBusDestroyedRecovery()
@@ -3451,6 +3767,10 @@ namespace HooligansBot
             newPosition.y = GroundYAt(newPosition, oldPosition.y);
             me.transform.position = newPosition;
             uc.SendMove(newPosition.x, newPosition.y, newPosition.z);
+            Vector3 actualDisplacement = me.transform.position - oldPosition;
+            actualDisplacement.y = 0f;
+            if (actualDisplacement.magnitude >= 0.25f)
+                stuckRecoveryNoDirectionChecks = 0;
             stuckRecoveryRemaining -= stepDistance;
             if (stuckRecoveryRemaining <= 0.01f)
             {
@@ -4717,7 +5037,7 @@ namespace HooligansBot
             FieldInfo speedField = movement.GetType().GetField(
                 "moveSpeed",
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            if (speedField == null) return;
+            if (object.ReferenceEquals(speedField, null)) return;
 
             object value = speedField.GetValue(movement);
             float speed;

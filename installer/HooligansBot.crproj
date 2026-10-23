@@ -1,0 +1,37 @@
+<project baseDir="work\bin" outputDir="..\..\obfuscated">
+  <probePath>..\references</probePath>
+  <module path="HooligansBot.dll" />
+  <rule pattern="true" preset="none">
+    <protection id="rename" />
+    <protection id="constants" />
+    <protection id="ctrl flow" />
+  </rule>
+  <rule pattern="member-type('type') and full-name('HooligansBot.Plugin')" inherit="false" preset="none" />
+  <rule pattern="member-type('method') and name('Awake')">
+    <protection id="rename" action="remove" />
+  </rule>
+  <rule pattern="member-type('method') and name('OnDestroy')">
+    <protection id="rename" action="remove" />
+  </rule>
+  <rule pattern="member-type('method') and name('Update')">
+    <protection id="rename" action="remove" />
+  </rule>
+  <rule pattern="member-type('method') and name('Start')">
+    <protection id="rename" action="remove" />
+  </rule>
+  <rule pattern="member-type('method') and name('FixedUpdate')">
+    <protection id="rename" action="remove" />
+  </rule>
+  <rule pattern="member-type('method') and name('LateUpdate')">
+    <protection id="rename" action="remove" />
+  </rule>
+  <rule pattern="member-type('method') and name('OnGUI')">
+    <protection id="rename" action="remove" />
+  </rule>
+  <rule pattern="member-type('method') and name('OnEnable')">
+    <protection id="rename" action="remove" />
+  </rule>
+  <rule pattern="member-type('method') and name('OnDisable')">
+    <protection id="rename" action="remove" />
+  </rule>
+</project>

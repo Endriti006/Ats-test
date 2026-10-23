@@ -16,3 +16,4 @@ C:\Users\endri\Desktop\New folder (6)\Ats-test\obj\Release\net472\HooligansBot.A
 C:\Users\endri\Desktop\New folder (6)\Ats-test\obj\Release\net472\HooligansBot.csproj.CoreCompileInputs.cache
 C:\Users\endri\Desktop\New folder (6)\Ats-test\obj\Release\net472\HooligansBot.dll
 C:\Users\endri\Desktop\New folder (6)\Ats-test\obj\Release\net472\HooligansBot.pdb
+C:\Users\endri\Desktop\New folder (6)\Ats-test\obj\Release\net472\HooligansBot.sourcelink.json

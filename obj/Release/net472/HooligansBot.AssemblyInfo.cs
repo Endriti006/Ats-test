@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("HooligansBot")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+47b96eeff6a67739ba3d8e4810f0a04c90159f6d")]
 [assembly: System.Reflection.AssemblyProductAttribute("HooligansBot")]
 [assembly: System.Reflection.AssemblyTitleAttribute("HooligansBot")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
